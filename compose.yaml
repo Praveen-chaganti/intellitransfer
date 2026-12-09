@@ -1,0 +1,48 @@
+services:
+  database:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: intellitransfer
+      POSTGRES_USER: intellitransfer
+      POSTGRES_PASSWORD: ${INTELLITRANSFER_DB_PASSWORD:?Set INTELLITRANSFER_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "intellitransfer"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - database:/var/lib/postgresql/data
+  app:
+    build: .
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${INTELLITRANSFER_LOCAL_PORT:-8080}:8080"
+    environment:
+      INTELLITRANSFER_LOCAL: "true"
+      INTELLITRANSFER_LOCAL_PASSWORD: ${INTELLITRANSFER_LOCAL_PASSWORD:?Set INTELLITRANSFER_LOCAL_PASSWORD}
+      INTELLITRANSFER_SECURE_COOKIE: "false"
+      INTELLITRANSFER_DB_URL: jdbc:postgresql://database:5432/intellitransfer
+      INTELLITRANSFER_DB_PASSWORD: ${INTELLITRANSFER_DB_PASSWORD:?Set INTELLITRANSFER_DB_PASSWORD}
+      INTELLITRANSFER_STORAGE_ROOT: /data
+      INTELLITRANSFER_CLAMAV_HOST: ${INTELLITRANSFER_CLAMAV_HOST:-}
+    volumes:
+      - payloads:/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080; printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3; head -n1 <&3 | grep -q 200'"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+  scanner:
+    image: clamav/clamav:1.4
+    platform: linux/amd64
+    profiles: [scan]
+    volumes:
+      - signatures:/var/lib/clamav
+
+volumes:
+  database:
+  payloads:
+  signatures:

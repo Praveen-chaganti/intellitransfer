@@ -1,0 +1,35 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21', cache: maven}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: mvn -f backend/pom.xml -B -ntp verify
+      - run: npm --prefix frontend ci && npm --prefix frontend run build
+      - name: Test PostgreSQL and end-to-end delivery
+        env:
+          INTELLITRANSFER_DB_PASSWORD: ci-database-password
+          INTELLITRANSFER_LOCAL_PASSWORD: ci-workspace-password
+        run: |
+          docker compose up --build --wait
+          python3 qa/smoke.py
+      - if: always()
+        run: docker compose logs --no-color
+        env:
+          INTELLITRANSFER_DB_PASSWORD: ci-database-password
+          INTELLITRANSFER_LOCAL_PASSWORD: ci-workspace-password
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/aws fmt -check
+      - run: terraform -chdir=infra/aws init -backend=false
+      - run: terraform -chdir=infra/aws validate
